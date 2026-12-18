@@ -1,0 +1,970 @@
+# 📡 free trading signals — daily picks: https://194-242-56-10.sslip.io/m/gh
+from __future__ import annotations
+
+import asyncio
+import logging
+import math
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Dict, Optional
+
+from backend.adapters.base import OHLCV, QuoteResponse
+from backend.adapters.registry import get_adapter_registry
+from backend.core.finnhub_client import FinnhubClient
+from backend.core.fmp_client import FMPClient
+from backend.core.kite_client import KiteClient
+from backend.core.nse_client import NSEClient
+from backend.shared.nse_access import nse_public_enabled
+from backend.core.yahoo_client import YahooClient
+from backend.shared.market_classifier import FOREIGN_SUFFIXES, market_classifier
+from backend.shared.market_defaults import DEFAULT_EQUITY_MARKET
+from backend.services.technical_inputs import capture_yahoo_technical_chart
+from backend.api.schemas.market_data import MarketDepth, DepthLevel
+from backend.shared.degraded import (
+    REASON_NO_LIVE_SOURCE,
+    REASON_PROVIDER_ERROR,
+    degraded_marker,
+)
+
+logger = logging.getLogger(__name__)
+
+_RANGE_TO_DAYS = {
+    "1d": 1,
+    "5d": 5,
+    "7d": 7,
+    "1mo": 31,
+    "3mo": 92,
+    "6mo": 183,
+    "1y": 366,
+    "2y": 731,
+    "5y": 3653,
+    "10y": 3653,
+    "max": 3653,
+}
+
+
+def _to_float(value: Any) -> Optional[float]:
+    if value in (None, "", "NA", "N/A", "-"):
+        return None
+    try:
+        out = float(value)
+        if out != out:  # NaN guard
+            return None
+        return out
+    except (TypeError, ValueError):
+        return None
+
+
+def _is_yahoo_native_symbol(symbol: str) -> bool:
+    # Indices/futures/forex and foreign-exchange suffixes (.L/.DE/.MI/...) are
+    # served by Yahoo directly — route them there instead of the India/adapter
+    # path (which otherwise defaults to NSE and fires a wasted 403 quote call).
+    return (
+        symbol.startswith("^")
+        or symbol.endswith("=F")
+        or symbol.endswith("=X")
+        or symbol.endswith(FOREIGN_SUFFIXES)
+    )
+
+
+def _range_to_dates(range_str: str) -> tuple[date, date]:
+    normalized = str(range_str or "1y").strip().lower() or "1y"
+    end = datetime.now(timezone.utc).date()
+    if normalized == "ytd":
+        return date(end.year, 1, 1), end
+    days = _RANGE_TO_DAYS.get(normalized, 366)
+    return end - timedelta(days=days), end
+
+
+def _chart_payload_from_rows(
+    rows: list[OHLCV], *, provider_chart: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    ordered = sorted(rows, key=lambda row: int(row.t))
+    payload = {
+        "chart": {
+            "result": [
+                {
+                    "timestamp": [int(row.t) for row in ordered],
+                    "indicators": {
+                        "quote": [
+                            {
+                                "open": [float(row.o) for row in ordered],
+                                "high": [float(row.h) for row in ordered],
+                                "low": [float(row.l) for row in ordered],
+                                "close": [float(row.c) for row in ordered],
+                                "volume": [float(row.v) for row in ordered],
+                            }
+                        ]
+                    },
+                }
+            ],
+            "error": None,
+        }
+    }
+    if provider_chart is not None:
+        # Keep only the bounded technical source fields before row conversion
+        # drops metadata, invalid rows or duplicate adjusted observations.
+        payload["_technical_input_chart"] = capture_yahoo_technical_chart(provider_chart)
+        results = (provider_chart.get("chart") or {}).get("result") or []
+        original = results[0] if isinstance(results, list) and results and isinstance(results[0], dict) else {}
+        original_meta = original.get("meta")
+        if isinstance(original_meta, dict) and isinstance(original_meta.get("currency"), str):
+            payload["chart"]["result"][0]["meta"] = {"currency": original_meta["currency"]}
+        if isinstance(original.get("events"), dict):
+            payload["chart"]["result"][0]["events"] = original["events"]
+        timestamps = original.get("timestamp")
+        indicators = original.get("indicators")
+        adjusted = indicators.get("adjclose") if isinstance(indicators, dict) else None
+        values = adjusted[0].get("adjclose") if isinstance(adjusted, list) and adjusted and isinstance(adjusted[0], dict) else None
+        if isinstance(timestamps, list) and isinstance(values, list):
+            by_timestamp: dict[int, Any] = {}
+            for timestamp, value in zip(timestamps, values):
+                try:
+                    by_timestamp[int(timestamp)] = value
+                except (TypeError, ValueError):
+                    continue
+            payload["chart"]["result"][0]["indicators"]["adjclose"] = [{
+                "adjclose": [by_timestamp.get(int(row.t)) for row in ordered]
+            }]
+    return payload
+
+
+def _fmp_unadjusted_chart_payload(data: Any, symbol: str) -> dict[str, Any]:
+    """Accept only unambiguous, valid FMP EOD rows as raw comparison history."""
+    if not isinstance(data, dict) or str(data.get("symbol", "")).upper() != symbol:
+        return {}
+    historical = data.get("historical")
+    if not isinstance(historical, list):
+        return {}
+    by_day: dict[date, OHLCV] = {}
+    conflicts: set[date] = set()
+    for item in historical:
+        if not isinstance(item, dict):
+            continue
+        if item.get("symbol") and str(item["symbol"]).upper() != symbol:
+            continue
+        try:
+            day_text = item["date"]
+            day = date.fromisoformat(day_text)
+            if day.isoformat() != day_text:
+                continue
+            values = [float(item[key]) for key in ("open", "high", "low", "close", "volume")]
+        except (KeyError, TypeError, ValueError):
+            continue
+        opening, high, low, close, volume = values
+        if not all(math.isfinite(value) for value in values):
+            continue
+        if min(opening, high, low, close) <= 0 or volume < 0 or low > min(opening, close) or high < max(opening, close):
+            continue
+        row = OHLCV(
+            t=int(datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc).timestamp()),
+            o=opening, h=high, l=low, c=close, v=volume,
+        )
+        if day in by_day and by_day[day] != row:
+            conflicts.add(day)
+        else:
+            by_day[day] = row
+    rows = [row for day, row in by_day.items() if day not in conflicts]
+    return _chart_payload_from_rows(rows) if rows else {}
+
+
+def _has_chart_rows(data: Any) -> bool:
+    if not isinstance(data, dict):
+        return False
+    chart = data.get("chart")
+    if not isinstance(chart, dict):
+        return False
+    results = chart.get("result")
+    return bool(
+        isinstance(results, list) and results and isinstance(results[0], dict)
+        and isinstance(results[0].get("timestamp"), list) and results[0]["timestamp"]
+    )
+
+
+def _quote_payload_from_adapter(quote: QuoteResponse) -> dict[str, Any]:
+    from backend.core.quote_metadata import quote_metadata
+    payload: dict[str, Any] = {
+        "symbol": quote.symbol,
+        "price": quote.price,
+        "last_price": quote.price,
+        "regularMarketPrice": quote.price,
+        "c": quote.price,
+        "change": quote.change,
+        "regularMarketChange": quote.change,
+        "d": quote.change,
+        "change_pct": quote.change_pct,
+        "regularMarketChangePercent": quote.change_pct,
+        "dp": quote.change_pct,
+        "currency": quote.currency,
+    }
+    if quote.ts:
+        payload["ts"] = quote.ts
+    provider, quote_time, semantics = quote_metadata({"_quote_provider": quote.provider,
+        "_quote_time": quote.quote_time, "_quote_time_semantics": quote.quote_time_semantics}, "adapter")
+    if provider != "adapter":
+        payload["_quote_provider"] = provider
+        if quote_time is not None:
+            payload["_quote_time"] = quote_time.isoformat()
+            payload["_quote_time_semantics"] = semantics
+    return payload
+
+
+def extract_quote_price(payload: dict[str, Any]) -> tuple[float | None, float | None, str]:
+    if not isinstance(payload, dict):
+        return None, None, "unavailable"
+    if payload.get("last_price") is not None:
+        return _to_float(payload.get("last_price")), _to_float(payload.get("change_pct")), "adapter"
+    if payload.get("priceInfo") is not None:
+        return _to_float(((payload.get("priceInfo") or {}).get("lastPrice"))), _to_float(((payload.get("priceInfo") or {}).get("pChange"))), "nse"
+    if payload.get("regularMarketPrice") is not None:
+        source = "yahoo_chart" if payload.get("_quote_feed") == "yahoo_chart" else "yahoo"
+        return _to_float(payload.get("regularMarketPrice")), _to_float(payload.get("regularMarketChangePercent")), source
+    if payload.get("price") is not None:
+        return _to_float(payload.get("price")), _to_float(payload.get("change_pct")), "fmp"
+    if payload.get("c") is not None:
+        return _to_float(payload.get("c")), _to_float(payload.get("dp")), "finnhub"
+    return None, None, "unavailable"
+
+
+# Preserve internal callers and tests while sharing the existing quote parser.
+_extract_quote_price = extract_quote_price
+
+def _quote_from_chart_metadata(chart: Any, symbol: str) -> dict[str, Any]:
+    """Use a matching chart's reported quote, never a historical candle close."""
+    body = chart.get("chart") if isinstance(chart, dict) else None
+    results = body.get("result") if isinstance(body, dict) else None
+    if not isinstance(results, list) or not results or not isinstance(results[0], dict):
+        return {}
+    meta = results[0].get("meta")
+    if not isinstance(meta, dict) or str(meta.get("symbol") or "").upper() != symbol.upper():
+        return {}
+    raw_price = meta.get("regularMarketPrice")
+    price = _to_float(raw_price)
+    if isinstance(raw_price, bool) or price is None or not math.isfinite(price) or price < 0:
+        return {}
+    # chartPreviousClose is the close before the requested *window*, which
+    # would turn a five-day move into a false daily change. Keep absent daily
+    # change fields unknown instead of deriving them from that reference.
+    change = _to_float(meta.get("regularMarketChange"))
+    change_pct = _to_float(meta.get("regularMarketChangePercent"))
+    return {
+        "symbol": symbol, "regularMarketPrice": price,
+        "regularMarketChange": change if change is not None and math.isfinite(change) else None,
+        "regularMarketChangePercent": change_pct if change_pct is not None and math.isfinite(change_pct) else None,
+        "currency": meta.get("currency"), "regularMarketTime": meta.get("regularMarketTime"),
+        "shortName": meta.get("shortName"), "longName": meta.get("longName"),
+        "_quote_feed": "yahoo_chart",
+    }
+
+
+async def _adapter_exchange_and_symbol(symbol: str) -> tuple[str, str]:
+    normalized = symbol.strip().upper()
+    if normalized.startswith("CRYPTO:"):
+        return "CRYPTO", normalized
+    if "-USD" in normalized or normalized.endswith("USD"):
+        return "CRYPTO", normalized if normalized.startswith("CRYPTO:") else f"CRYPTO:{normalized}"
+    if _is_yahoo_native_symbol(normalized):
+        return "", normalized
+    classification = await market_classifier.classify(normalized)
+    return classification.exchange or DEFAULT_EQUITY_MARKET, normalized
+
+@dataclass
+class UnifiedFetcher:
+    nse: NSEClient
+    yahoo: YahooClient
+    fmp: FMPClient
+    finnhub: FinnhubClient
+    kite: KiteClient
+
+    @classmethod
+    def build_default(cls) -> "UnifiedFetcher":
+        return cls(
+            nse=NSEClient(),
+            yahoo=YahooClient(),
+            fmp=FMPClient(),
+            finnhub=FinnhubClient(),
+            kite=KiteClient(),
+        )
+
+    async def startup(self) -> None:
+        # NSE client initializes sessions on demand, others do too
+        pass
+
+    async def shutdown(self) -> None:
+        await asyncio.gather(
+            self.nse.close(),
+            self.yahoo.close(),
+            self.fmp.close(),
+            self.finnhub.close(),
+            self.kite.close(),
+            return_exceptions=True,
+        )
+
+    def _has_kite_live(self) -> bool:
+        return bool(self.kite.api_key and self.kite.resolve_access_token())
+
+    def _has_yahoo_fundamentals(self, y_fund: Any) -> bool:
+        if not isinstance(y_fund, dict) or not y_fund:
+            return False
+        return any(k.startswith("annual") or k.startswith("quarterly") for k in y_fund.keys())
+
+    async def fetch_history(self, ticker: str, range_str: str = "1y", interval: str = "1d") -> Dict[str, Any]:
+        data, _ = await self.fetch_history_with_source(ticker, range_str=range_str, interval=interval)
+        return data
+
+    async def fetch_history_with_source(
+        self, ticker: str, range_str: str = "1y", interval: str = "1d"
+    ) -> tuple[Dict[str, Any], str | None]:
+        """Return history with the provider that supplied it, including adapter failover."""
+        data, source, _ = await self._fetch_history_with_details(
+            ticker, range_str=range_str, interval=interval, include_feed=False
+        )
+        return data, source
+
+    async def fetch_history_with_provenance(
+        self, ticker: str, range_str: str = "1y", interval: str = "1d"
+    ) -> tuple[Dict[str, Any], str | None, str | None]:
+        """Return the winning adapter and the feed it reported for this request."""
+        return await self._fetch_history_with_details(
+            ticker, range_str=range_str, interval=interval, include_feed=True
+        )
+
+    async def _fetch_history_with_details(
+        self, ticker: str, *, range_str: str, interval: str, include_feed: bool
+    ) -> tuple[Dict[str, Any], str | None, str | None]:
+        symbol = ticker.strip().upper()
+        exchange, adapter_symbol = await _adapter_exchange_and_symbol(symbol)
+
+        if exchange:
+            start_date, end_date = _range_to_dates(range_str)
+            try:
+                if include_feed:
+                    (rows, feed, provider_chart), source = await get_adapter_registry().invoke_with_source(
+                        exchange, "get_history_with_evidence", adapter_symbol, interval, start_date, end_date
+                    )
+                else:
+                    rows, source = await get_adapter_registry().invoke_with_source(
+                        exchange, "get_history", adapter_symbol, interval, start_date, end_date
+                    )
+                    feed = None
+                    provider_chart = None
+                if isinstance(rows, list) and rows:
+                    return _chart_payload_from_rows(
+                        rows, provider_chart=provider_chart if feed == "yahoo_chart" else None
+                    ), source, feed
+            except Exception as e:
+                logger.debug("Adapter history failed for %s via %s: %s", symbol, exchange, e)
+
+        try:
+            yahoo_sym = await market_classifier.yfinance_symbol(symbol)
+            data = await self.yahoo.get_chart(yahoo_sym, range_str, interval)
+            if (_has_chart_rows(data) if include_feed else data and "chart" in data):
+                return data, "yahoo", "yahoo_chart" if include_feed else None
+        except Exception as e:
+            logger.warning(f"Yahoo history failed for {symbol}: {e}")
+
+        try:
+            if include_feed:
+                fmp_data = await self.fmp.get_historical_price_non_split_adjusted(symbol)
+                chart = _fmp_unadjusted_chart_payload(fmp_data, symbol)
+                if chart:
+                    return chart, "fmp", "fmp_historical_price_non_split_adjusted"
+            else:
+                fmp_data = await self.fmp.get_historical_price_full(symbol)
+                if fmp_data:
+                    return fmp_data, "fmp", None
+        except Exception as e:
+            logger.warning(f"FMP history failed for {symbol}: {e}")
+
+        return {}, None, None
+
+    async def fetch_quote(self, ticker: str) -> Dict[str, Any]:
+        symbol = ticker.strip().upper()
+        native_future = symbol.endswith("=F")
+        exchange, adapter_symbol = ("", symbol) if native_future else await _adapter_exchange_and_symbol(symbol)
+
+        if exchange:
+            try:
+                quote = await get_adapter_registry().invoke(exchange, "get_quote", adapter_symbol)
+                if isinstance(quote, QuoteResponse):
+                    return _quote_payload_from_adapter(quote)
+            except Exception as e:
+                logger.debug("Adapter quote failed for %s via %s: %s", symbol, exchange, e)
+
+        # Yahoo-native futures are already provider identities, not equities to
+        # classify through FMP/NSE. Keep their quote/chart path exact and bounded.
+        cls = None if native_future else await market_classifier.classify(symbol)
+        kite_token = None if native_future else self.kite.resolve_access_token()
+
+        if cls is not None and cls.country_code == "IN" and self.kite.api_key and kite_token:
+            try:
+                instrument = f"NSE:{symbol}"
+                data = await self.kite.get_quote(kite_token, [instrument])
+                qmap = data.get("data") if isinstance(data, dict) else None
+                if isinstance(qmap, dict) and isinstance(qmap.get(instrument), dict):
+                    return qmap[instrument]
+            except Exception as e:
+                logger.debug(f"Kite quote failed for {symbol}: {e}")
+
+        # 2. NSE
+        if cls is not None and cls.country_code == "IN" and nse_public_enabled():
+            try:
+                data = await self.nse.get_quote_equity(symbol)
+                if data and "priceInfo" in data:
+                    return data
+            except Exception as e:
+                 logger.debug(f"NSE quote failed for {symbol}: {e}")
+
+        try:
+            yahoo_sym = await market_classifier.yfinance_symbol(symbol)
+            data = await self.yahoo.get_quotes([yahoo_sym])
+            if data and _extract_quote_price(data[0])[0] is not None:
+                return data[0]
+        except Exception as e:
+             logger.debug(f"Yahoo quote failed for {symbol}: {e}")
+
+        try:
+            data = await self.fmp.get_quote(symbol)
+            if data and _extract_quote_price(data)[0] is not None:
+                return data
+        except Exception as e:
+            logger.debug(f"FMP quote failed for {symbol}: {e}")
+
+        # Native futures/FX/index symbols bypass equity adapters, and Yahoo's
+        # quote endpoint can fail while its chart endpoint remains available.
+        # One bounded metadata request also covers unavailable equity adapters.
+        try:
+            yahoo_sym = await market_classifier.yfinance_symbol(symbol)
+            chart = await self.yahoo.get_chart(yahoo_sym, "5d", "1d")
+            return _quote_from_chart_metadata(chart, yahoo_sym)
+        except Exception as exc:
+            logger.debug("Yahoo chart quote fallback failed for %s: %s", symbol, exc)
+            return {}
+
+    # --- SNAPSHOT (Parallel) ---
+    async def fetch_stock_snapshot(self, ticker: str) -> dict[str, Any]:
+        symbol = ticker.strip().upper()
+        cls = await market_classifier.classify(symbol)
+        ysym = await market_classifier.yfinance_symbol(symbol)
+        quote_payload = await self.fetch_quote(symbol)
+        price, change_pct, price_source = _extract_quote_price(quote_payload)
+
+        # Launch parallel requests
+        use_public_nse = cls.country_code == "IN" and nse_public_enabled()
+        nse_task = self.nse.get_quote_equity(symbol) if use_public_nse else asyncio.sleep(0, result={})
+        nse_trade_task = self.nse.get_trade_info(symbol) if use_public_nse else asyncio.sleep(0, result={})
+        yahoo_summary_task = self.yahoo.get_quote_summary(
+            ysym, ["financialData", "summaryDetail", "defaultKeyStatistics", "assetProfile"]
+        )
+        yahoo_quotes_task = self.yahoo.get_quotes([ysym])
+        fmp_task = self.fmp.get_quote(symbol)
+        finnhub_task = self.finnhub.get_company_profile(symbol)
+
+        results = await asyncio.gather(
+            nse_task, nse_trade_task, yahoo_summary_task, yahoo_quotes_task, fmp_task, finnhub_task,
+            return_exceptions=True,
+        )
+
+        nse_q, nse_t, yahoo_summary, yahoo_quotes, fmp_q, finnhub_p = results
+
+        # Helpers
+        def _get_val(obj, *keys):
+            for k in keys:
+                if isinstance(obj, dict):
+                    obj = obj.get(k)
+                else:
+                    return None
+            return obj
+
+        def _yraw(obj: dict, key: str) -> Optional[float]:
+            """Extract raw numeric value from Yahoo's {raw: N, fmt: '...'} format."""
+            v = obj.get(key)
+            if isinstance(v, dict):
+                return _to_float(v.get("raw"))
+            return _to_float(v)
+
+        # Extract data
+        nq = nse_q if isinstance(nse_q, dict) else {}
+        nt = nse_t if isinstance(nse_t, dict) else {}
+        ys = yahoo_summary if isinstance(yahoo_summary, dict) else {}
+        yq_rows = yahoo_quotes if isinstance(yahoo_quotes, list) else []
+        yq = yq_rows[0] if yq_rows and isinstance(yq_rows[0], dict) else {}
+        fq = fmp_q if isinstance(fmp_q, dict) else {}
+        fp = finnhub_p if isinstance(finnhub_p, dict) else {}
+
+        # Yahoo quoteSummary modules
+        fd = ys.get("financialData", {})   # ROE, ROA, margins, growth
+        sd = ys.get("summaryDetail", {})   # PE, PB, div yield, beta, market cap
+        ks = ys.get("defaultKeyStatistics", {})  # EV, EV/EBITDA, forward PE
+        ap = ys.get("assetProfile", {})    # sector, industry
+
+        # --- Synthesize fundamental fields ---
+        price = price or _to_float(_get_val(nq, "priceInfo", "lastPrice")) or _yraw(fd, "currentPrice") or _to_float(fq.get("price"))
+        change_pct = change_pct or _to_float(_get_val(nq, "priceInfo", "pChange"))
+
+        pe = _to_float(_get_val(nq, "metadata", "pdSymbolPe")) or \
+             _yraw(sd, "trailingPE") or \
+             _to_float(fq.get("pe"))
+
+        market_cap_raw = _get_val(nt, "marketDeptOrderBook", "tradeInfo", "totalMarketCap")
+        market_cap = (float(market_cap_raw) * 10_000_000) if market_cap_raw else \
+                     _yraw(sd, "marketCap") or \
+                     _to_float(fq.get("marketCap"))
+
+        company_name = _get_val(nq, "info", "companyName") or \
+                       yq.get("shortName") or \
+                       yq.get("longName") or \
+                       quote_payload.get("shortName") or \
+                       quote_payload.get("longName") or \
+                       fq.get("name") or \
+                       fp.get("name")
+        exchange = (
+            _get_val(nq, "info", "exchange")
+            or _get_val(nq, "metadata", "exchange")
+            or cls.exchange
+            or DEFAULT_EQUITY_MARKET
+        )
+        country_code = cls.country_code
+        indices: list[str] = []
+        idx_meta = _get_val(nq, "metadata", "index")
+        if isinstance(idx_meta, str) and idx_meta.strip():
+            indices = [idx_meta.strip()]
+        elif isinstance(idx_meta, list):
+            indices = [str(x).strip() for x in idx_meta if str(x).strip()]
+
+        forward_pe = _yraw(ks, "forwardPE") or _yraw(sd, "forwardPE")
+        pb = _yraw(ks, "priceToBook") or _yraw(sd, "priceToBook")
+        ps = _yraw(sd, "priceToSalesTrailing12Months")
+        ev_ebitda = _yraw(ks, "enterpriseToEbitda")
+        enterprise_value = _yraw(ks, "enterpriseValue")
+
+        roe = _yraw(fd, "returnOnEquity")
+        roa = _yraw(fd, "returnOnAssets")
+        op_margin = _yraw(fd, "operatingMargins")
+        net_margin = _yraw(fd, "profitMargins")
+        rev_growth = _yraw(fd, "revenueGrowth")
+        eps_growth = _yraw(fd, "earningsGrowth")
+        div_yield = _yraw(sd, "dividendYield") or _yraw(sd, "trailingAnnualDividendYield")
+        beta = _yraw(sd, "beta") or _to_float(fp.get("beta"))
+
+        return {
+            "ticker": symbol,
+            "company_name": company_name,
+            "current_price": price,
+            "change_pct": change_pct,
+            "market_cap": market_cap,
+            "enterprise_value": enterprise_value,
+            "pe": pe,
+            "forward_pe": forward_pe,
+            "pb": pb,
+            "ps": ps,
+            "ev_ebitda": ev_ebitda,
+            "roe_pct": roe * 100 if roe else None,
+            "roa_pct": roa * 100 if roa else None,
+            "op_margin_pct": op_margin * 100 if op_margin else None,
+            "net_margin_pct": net_margin * 100 if net_margin else None,
+            "rev_growth_pct": rev_growth * 100 if rev_growth else None,
+            "eps_growth_pct": eps_growth * 100 if eps_growth else None,
+            "div_yield_pct": div_yield * 100 if div_yield else None,
+            "beta": beta,
+            "sector": ap.get("sector") or fp.get("finnhubIndustry"),
+            "industry": ap.get("industry") or fp.get("finnhubIndustry") or ap.get("sector"),
+            "country_code": country_code,
+            "exchange": str(exchange),
+            "currency": quote_payload.get("currency") if "currency" in quote_payload else cls.currency,
+            "flag_emoji": cls.flag_emoji,
+            "has_futures": cls.has_futures,
+            "has_options": cls.has_options,
+            "market_status": cls.market_status,
+            "indices": indices,
+            "details": {
+                "nse": bool(nq),
+                "yahoo": bool(ys),
+                "fmp": bool(fq),
+                "finnhub": bool(fp),
+                "kite": price_source in {"adapter", "nse"} and cls.country_code == "IN",
+                "price_source": price_source,
+            },
+        }
+
+    # --- FUNDAMENTALS: Yahoo primary, FMP fallback only if Yahoo unavailable ---
+    async def fetch_10yr_financials(self, ticker: str) -> Dict[str, Any]:
+        symbol = ticker.strip().upper()
+        ysym = await market_classifier.yfinance_symbol(symbol)
+
+        y_fund: Any = {}
+        try:
+            y_fund = await self.yahoo.get_fundamentals_timeseries(ysym)
+        except Exception as exc:
+            logger.debug("Yahoo fundamentals failed for %s: %s", symbol, exc)
+
+        f_inc: Any = []
+        f_bal: Any = []
+        f_cf: Any = []
+        if not self._has_yahoo_fundamentals(y_fund):
+            results = await asyncio.gather(
+                self.fmp.get_income_statement(symbol, limit=20),
+                self.fmp.get_balance_sheet(symbol, limit=20),
+                self.fmp.get_cash_flow(symbol, limit=20),
+                return_exceptions=True,
+            )
+            f_inc, f_bal, f_cf = results
+
+        return {
+            "symbol": symbol,
+            "yahoo_fundamentals": y_fund if not isinstance(y_fund, Exception) else {},
+            "fmp_income": f_inc if not isinstance(f_inc, Exception) else [],
+            "fmp_balance": f_bal if not isinstance(f_bal, Exception) else [],
+            "fmp_cashflow": f_cf if not isinstance(f_cf, Exception) else [],
+        }
+
+    async def fetch_pit_fundamentals_records(self, ticker: str) -> list[dict[str, Any]]:
+        from backend.services.pit_fundamentals_service import (
+            _records_from_fmp_rows,
+            _records_from_yahoo_timeseries,
+        )
+
+        symbol = ticker.strip().upper()
+        cls = await market_classifier.classify(symbol)
+        market = cls.country_code
+        ysym = await market_classifier.yfinance_symbol(symbol)
+        records: list[dict[str, Any]] = []
+
+        try:
+            yahoo_payload = await self.yahoo.get_fundamentals_timeseries(ysym)
+            for record in _records_from_yahoo_timeseries(symbol, yahoo_payload, market):
+                records.append(record.__dict__)
+        except Exception as exc:
+            logger.debug("Yahoo PIT fundamentals failed for %s: %s", symbol, exc)
+
+        fmp_symbol = ysym if market == "IN" else symbol
+        try:
+            fmp_results = await asyncio.gather(
+                self.fmp.get_income_statement(fmp_symbol, period="annual", limit=20),
+                self.fmp.get_income_statement(fmp_symbol, period="quarter", limit=40),
+                self.fmp.get_balance_sheet(fmp_symbol, period="annual", limit=20),
+                self.fmp.get_balance_sheet(fmp_symbol, period="quarter", limit=40),
+                self.fmp.get_cash_flow(fmp_symbol, period="annual", limit=20),
+                self.fmp.get_cash_flow(fmp_symbol, period="quarter", limit=40),
+                return_exceptions=True,
+            )
+            for rows in fmp_results:
+                if isinstance(rows, list):
+                    for record in _records_from_fmp_rows(symbol, rows, "fmp", market):
+                        records.append(record.__dict__)
+        except Exception as exc:
+            logger.debug("FMP PIT fundamentals failed for %s: %s", symbol, exc)
+
+        return records
+
+    async def fetch_shareholding(self, ticker: str) -> Dict[str, Any]:
+        symbol = ticker.strip().upper()
+        raw: Dict[str, Any] = {}
+        history: list[dict[str, float | str]] = []
+        warning: str | None = None
+
+        # NSE shareholding patterns only exist for Indian equities. For anything
+        # else, skip the NSE call (it would 403/404 from outside India anyway)
+        # and fall through to the Yahoo holders fallback below.
+        cls = await market_classifier.classify(symbol)
+        if cls.country_code == "IN" and nse_public_enabled():
+            try:
+                raw = await self.nse.get_corp_info(symbol)
+            except Exception as exc:
+                warning = f"NSE shareholding unavailable: {exc}"
+
+        def _extract_patterns(payload: Dict[str, Any]) -> list[dict[str, Any]]:
+            candidates = [
+                payload.get("shareholdingPatterns"),
+                payload.get("shareHoldingPatterns"),
+                payload.get("shareholding"),
+                payload.get("shareHolding"),
+            ]
+            for cand in candidates:
+                if isinstance(cand, list):
+                    return [x for x in cand if isinstance(x, dict)]
+                if isinstance(cand, dict):
+                    for key in ("data", "patterns", "history", "records"):
+                        inner = cand.get(key)
+                        if isinstance(inner, list):
+                            return [x for x in inner if isinstance(x, dict)]
+            return []
+
+        patterns = _extract_patterns(raw)
+        for item in patterns:
+            date = item.get("date") or item.get("asOnDate") or item.get("period") or item.get("quarter") or ""
+            promoter = _to_float(item.get("promoter")) or _to_float(item.get("promoterHolding")) or 0.0
+            fii = _to_float(item.get("fii")) or _to_float(item.get("foreignInstitution")) or _to_float(item.get("fiiHolding")) or 0.0
+            dii = _to_float(item.get("dii")) or _to_float(item.get("domesticInstitution")) or _to_float(item.get("diiHolding")) or 0.0
+            public = _to_float(item.get("public")) or _to_float(item.get("nonInstitution")) or _to_float(item.get("publicHolding")) or 0.0
+            if date:
+                history.append(
+                    {
+                        "date": str(date),
+                        "promoter": promoter,
+                        "fii": fii,
+                        "dii": dii,
+                        "public": public,
+                    }
+                )
+
+        # Fallback: Yahoo major holders snapshot (single point, not historical trend).
+        if not history:
+            try:
+                ysym = await market_classifier.yfinance_symbol(symbol)
+                ysum = await self.yahoo.get_quote_summary(ysym, ["majorHoldersBreakdown"])
+                mh = ysum.get("majorHoldersBreakdown", {}) if isinstance(ysum, dict) else {}
+                insiders = _to_float((mh.get("heldPercentInsiders") or {}).get("raw") if isinstance(mh.get("heldPercentInsiders"), dict) else mh.get("heldPercentInsiders"))
+                institutions = _to_float((mh.get("heldPercentInstitutions") or {}).get("raw") if isinstance(mh.get("heldPercentInstitutions"), dict) else mh.get("heldPercentInstitutions"))
+                promoter = (insiders or 0.0) * 100.0
+                fii = (institutions or 0.0) * 100.0
+                dii = 0.0
+                public = max(0.0, 100.0 - promoter - fii - dii)
+                if insiders is not None or institutions is not None:
+                    history.append(
+                        {
+                            "date": "Latest",
+                            "promoter": promoter,
+                            "fii": fii,
+                            "dii": dii,
+                            "public": public,
+                        }
+                    )
+                    warning = (warning + " | " if warning else "") + "Showing Yahoo holders snapshot fallback"
+            except Exception as exc:
+                warning = (warning + " | " if warning else "") + f"Yahoo holders fallback unavailable: {exc}"
+
+        # Last-resort deterministic fallback so UI sections still render.
+        if not history:
+            history.append(
+                {
+                    "date": "Latest",
+                    "promoter": 0.0,
+                    "fii": 0.0,
+                    "dii": 0.0,
+                    "public": 100.0,
+                }
+            )
+            warning = (warning + " | " if warning else "") + "Using default fallback distribution"
+
+        payload = {"ticker": symbol, "history": history, "raw": raw}
+        if warning:
+            payload["warning"] = warning
+        return payload
+
+    async def fetch_corporate_actions(self, ticker: str) -> Dict[str, Any]:
+        symbol = ticker.strip().upper()
+        # Corporate actions here are sourced from NSE, which only covers Indian
+        # equities (and geo-blocks requests from outside India). Don't issue the
+        # call for non-Indian symbols.
+        cls = await market_classifier.classify(symbol)
+        if cls.country_code != "IN":
+            return {
+                "ticker": symbol,
+                "corporateActions": [],
+                "warning": "Corporate actions are sourced from NSE and only available for Indian equities.",
+            }
+        if not nse_public_enabled():
+            return {
+                "ticker": symbol,
+                "corporateActions": [],
+                "warning": "Direct NSE public access is disabled; configure a supported provider.",
+            }
+        return await self.nse.get_corp_info(symbol)
+
+    async def fetch_analyst_consensus(self, ticker: str) -> Dict[str, Any]:
+        # Finnhub is good for this
+        return await self.finnhub.get_recommendation_trends(ticker.strip().upper())
+
+    async def search_news(self, query: str, limit: int = 30) -> list[dict[str, Any]]:
+        q = str(query or "").strip()
+        if not q:
+            return []
+        try:
+            rows = await self.yahoo.search_news(q, limit=limit)
+            if isinstance(rows, list) and rows:
+                return [row for row in rows if isinstance(row, dict)][:limit]
+        except Exception as exc:
+            logger.debug("Yahoo news search failed for %s: %s", q, exc)
+        return []
+
+    async def get_company_news(self, ticker: str, limit: int = 30) -> list[dict[str, Any]]:
+        symbol = ticker.strip().upper()
+        if not symbol or not self.finnhub.api_key:
+            return []
+        try:
+            rows = await self.finnhub.get_company_news(symbol, limit=limit)
+            return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+        except Exception as exc:
+            logger.debug("Finnhub company news failed for %s: %s", symbol, exc)
+            return []
+
+    async def get_market_news(self, category: str = "general", limit: int = 30) -> list[dict[str, Any]]:
+        if not self.finnhub.api_key:
+            return []
+        try:
+            rows = await self.finnhub.get_market_news(category=category, limit=limit)
+            return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+        except Exception as exc:
+            logger.debug("Finnhub market news failed for %s: %s", category, exc)
+            return []
+
+    async def fetch_depth(self, ticker: str, levels: int = 10, market_hint: str | None = None) -> MarketDepth:
+        symbol = ticker.strip().upper()
+        hint = (market_hint or "").strip().upper()
+
+        # Crypto: real Binance spot order book. Detect by hint or symbol shape so a
+        # mislabelled market_hint (e.g. the FE passing market=US for BTC-USD) still
+        # routes correctly.
+        is_crypto = (
+            hint in {"CRYPTO", "BINANCE"}
+            or symbol.startswith("CRYPTO:")
+            or symbol.endswith("-USD")
+            or symbol.endswith("USDT")
+        )
+        if is_crypto:
+            return await self._fetch_crypto_depth(symbol, levels)
+
+        cls = await market_classifier.classify(symbol)
+        kite_token = self.kite.resolve_access_token()
+
+        # 1. Kite (Real-time depth for India)
+        if cls.country_code == "IN" and self.kite.api_key and kite_token:
+            try:
+                instrument = f"NSE:{symbol}"
+                data = await self.kite.get_quote(kite_token, [instrument])
+                qmap = data.get("data") if isinstance(data, dict) else None
+                if isinstance(qmap, dict) and isinstance(qmap.get(instrument), dict):
+                    kq = qmap[instrument]
+                    depth = kq.get("depth", {})
+                    bids = [
+                        DepthLevel(price=_to_float(d.get("price")) or 0.0, size=int(d.get("quantity") or 0), orders=int(d.get("orders") or 0))
+                        for d in depth.get("buy", [])
+                    ]
+                    asks = [
+                        DepthLevel(price=_to_float(d.get("price")) or 0.0, size=int(d.get("quantity") or 0), orders=int(d.get("orders") or 0))
+                        for d in depth.get("sell", [])
+                    ]
+                    if bids or asks:
+                        return MarketDepth(
+                            symbol=symbol,
+                            market="IN",
+                            as_of=datetime.now(timezone.utc),
+                            bids=bids[:levels],
+                            asks=asks[:levels],
+                            total_bid_quantity=sum(b.size for b in bids),
+                            total_ask_quantity=sum(a.size for a in asks),
+                            source="kite",
+                        )
+            except Exception as e:
+                logger.debug(f"Kite depth failed for {symbol}: {e}")
+
+        # 2. NSE (Snapshot depth)
+        if cls.country_code == "IN" and nse_public_enabled():
+            try:
+                data = await self.nse.get_quote_equity(symbol)
+                # NSE depth is often in 'marketDeptOrderBook' -> 'bid' / 'ask'
+                if data and "marketDeptOrderBook" in data:
+                    md = data["marketDeptOrderBook"]
+                    bids = [
+                        DepthLevel(price=_to_float(d.get("price")) or 0.0, size=int(d.get("quantity") or 0))
+                        for d in md.get("bid", [])
+                    ]
+                    asks = [
+                        DepthLevel(price=_to_float(d.get("price")) or 0.0, size=int(d.get("quantity") or 0))
+                        for d in md.get("ask", [])
+                    ]
+                    if bids or asks:
+                         return MarketDepth(
+                            symbol=symbol,
+                            market="IN",
+                            as_of=datetime.now(timezone.utc),
+                            bids=bids[:levels],
+                            asks=asks[:levels],
+                            total_bid_quantity=sum(b.size for b in bids),
+                            total_ask_quantity=sum(a.size for a in asks),
+                            source="nse",
+                        )
+            except Exception as e:
+                logger.debug(f"NSE depth failed for {symbol}: {e}")
+
+        # 3. No live Level-2 source for this market (US / EU equity). We do NOT
+        # fabricate a book — return empty + degraded. Real equity depth needs a
+        # broker L2 feed (IBKR planned; see roadmap).
+        if cls.country_code == "IN":
+            # IN reached here means both Kite and NSE depth failed/were empty.
+            reason = REASON_PROVIDER_ERROR
+            detail = "NSE/Kite depth unavailable"
+        else:
+            reason = REASON_NO_LIVE_SOURCE
+            detail = "Real equity order-book depth needs a broker L2 feed (IBKR planned); not wired yet"
+        return MarketDepth(
+            symbol=symbol,
+            market=(hint or cls.country_code or "US"),
+            as_of=datetime.now(timezone.utc),
+            bids=[],
+            asks=[],
+            total_bid_quantity=0.0,
+            total_ask_quantity=0.0,
+            source=None,
+            degraded=degraded_marker(reason, detail=detail),
+        )
+
+    async def _fetch_crypto_depth(self, symbol: str, levels: int) -> MarketDepth:
+        from backend.core.binance_client import BinanceClient
+        from backend.services.binance_ws import to_binance_stream
+
+        base = symbol.replace("CRYPTO:", "").strip().upper()
+        if base.endswith("USDT"):
+            base = f"{base[:-4]}-USD"
+        elif not base.endswith("-USD"):
+            base = f"{base}-USD"
+        stream = to_binance_stream(base)  # e.g. BTC-USD -> "btcusdt"
+
+        book = None
+        if stream:
+            client = BinanceClient()
+            try:
+                book = await client.get_order_book(stream.upper(), limit=levels)
+            except Exception as e:  # noqa: BLE001
+                logger.debug("Binance depth failed for %s: %s", base, e)
+            finally:
+                await client.close()
+
+        if book:
+            bids = [
+                DepthLevel(price=_to_float(row[0]) or 0.0, size=_to_float(row[1]) or 0.0)
+                for row in book.get("bids", [])
+                if isinstance(row, (list, tuple)) and len(row) >= 2
+            ][:levels]
+            asks = [
+                DepthLevel(price=_to_float(row[0]) or 0.0, size=_to_float(row[1]) or 0.0)
+                for row in book.get("asks", [])
+                if isinstance(row, (list, tuple)) and len(row) >= 2
+            ][:levels]
+            if bids or asks:
+                return MarketDepth(
+                    symbol=base,
+                    market="CRYPTO",
+                    as_of=datetime.now(timezone.utc),
+                    bids=bids,
+                    asks=asks,
+                    total_bid_quantity=sum(b.size for b in bids),
+                    total_ask_quantity=sum(a.size for a in asks),
+                    source="binance",
+                )
+
+        return MarketDepth(
+            symbol=base,
+            market="CRYPTO",
+            as_of=datetime.now(timezone.utc),
+            bids=[],
+            asks=[],
+            total_bid_quantity=0.0,
+            total_ask_quantity=0.0,
+            source=None,
+            degraded=degraded_marker(
+                REASON_PROVIDER_ERROR,
+                detail="Binance order book unavailable for this symbol",
+            ),
+        )

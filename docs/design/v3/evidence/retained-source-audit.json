@@ -1,0 +1,1166 @@
+{
+  "method": "App.tsx leaf render routes, shells and redirects; navigation annotations from navigation.ts and ShellNavigation.tsx extraItems (the two JSX derivatives links are documented separately). Direct entry-file source hints only: not runtime defects, descendant coverage, populated review or accessibility sign-off.",
+  "counts": {
+    "render_routes": 80,
+    "unique_entry_files": 78,
+    "shells": 4,
+    "redirects": 27,
+    "primary_navigation": 32,
+    "shell_menu_extra": 4,
+    "hidden_compatibility": 17
+  },
+  "routes": [
+    {
+      "path": "/",
+      "component": "HomePage",
+      "entry_file": "frontend/src/pages/HomePage.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/home",
+      "component": "HomePage",
+      "entry_file": "frontend/src/pages/HomePage.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": {
+        "label": "Home",
+        "state": "supported"
+      },
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/login",
+      "component": "LoginPage",
+      "entry_file": "frontend/src/pages/LoginPage.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/register",
+      "component": "RegisterPage",
+      "entry_file": "frontend/src/pages/Auth/RegisterPage.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/forgot-access",
+      "component": "ForgotAccessPage",
+      "entry_file": "frontend/src/pages/Auth/ForgotAccessPage.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/stocks",
+      "component": "StockDetailPage",
+      "entry_file": "frontend/src/pages/StockDetail.tsx",
+      "primary_navigation": {
+        "label": "Market",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": [
+        {
+          "line": 468,
+          "text": "<div className=\"grid grid-cols-3 gap-2 text-xs md:grid-cols-6\">"
+        }
+      ]
+    },
+    {
+      "path": "/equity/security",
+      "component": "SecurityHubPage",
+      "entry_file": "frontend/src/pages/SecurityHub.tsx",
+      "primary_navigation": {
+        "label": "Security Hub",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": [
+        {
+          "line": 62,
+          "text": "<div className=\"absolute top-[-3px] h-3 w-[2px] bg-[#FF6B00]\" style={{ left: `${pct}%` }} />"
+        },
+        {
+          "line": 312,
+          "text": "<div role=\"group\" aria-label=\"Current quote\" className=\"grid w-full min-w-0 grid-cols-3 gap-2 sm:w-auto sm:min-w-[300px]\">"
+        }
+      ]
+    },
+    {
+      "path": "/equity/security/:ticker",
+      "component": "SecurityHubPage",
+      "entry_file": "frontend/src/pages/SecurityHub.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": [
+        {
+          "line": 62,
+          "text": "<div className=\"absolute top-[-3px] h-3 w-[2px] bg-[#FF6B00]\" style={{ left: `${pct}%` }} />"
+        },
+        {
+          "line": 312,
+          "text": "<div role=\"group\" aria-label=\"Current quote\" className=\"grid w-full min-w-0 grid-cols-3 gap-2 sm:w-auto sm:min-w-[300px]\">"
+        }
+      ]
+    },
+    {
+      "path": "/equity/commodities",
+      "component": "CommoditiesPage",
+      "entry_file": "frontend/src/pages/Commodities.tsx",
+      "primary_navigation": {
+        "label": "Commodities",
+        "state": "configuration-gated"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": [
+        {
+          "line": 472,
+          "text": "<table className=\"min-w-[850px] w-full text-xs [&_th]:whitespace-nowrap [&_td]:whitespace-nowrap\">"
+        },
+        {
+          "line": 496,
+          "text": "<div className=\"min-w-[170px] max-w-xs whitespace-normal text-xs text-terminal-muted\">{item.name}</div>"
+        },
+        {
+          "line": 512,
+          "text": "className=\"min-w-[120px]\""
+        }
+      ]
+    },
+    {
+      "path": "/equity/forex",
+      "component": "ForexPage",
+      "entry_file": "frontend/src/pages/Forex.tsx",
+      "primary_navigation": {
+        "label": "Forex",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/hotlists",
+      "component": "HotlistsPage",
+      "entry_file": "frontend/src/pages/Hotlists.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": "Every hotlist is empty until a suitable screener feed is connected.",
+      "source_hints": []
+    },
+    {
+      "path": "/equity/insider",
+      "component": "InsiderActivityPage",
+      "entry_file": "frontend/src/pages/InsiderActivityPage.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": "The query layer exists, but no production insider filing ingestion is wired.",
+      "source_hints": [
+        {
+          "line": 59,
+          "text": "<div className=\"grid min-w-0 items-end gap-3 sm:grid-cols-2 xl:grid-cols-6\">"
+        }
+      ]
+    },
+    {
+      "path": "/equity/stocks/about",
+      "component": "AboutPage",
+      "entry_file": "frontend/src/pages/About.tsx",
+      "primary_navigation": {
+        "label": "About",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/dashboard",
+      "component": "DashboardPage",
+      "entry_file": "frontend/src/pages/Dashboard.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/heatmap",
+      "component": "MarketHeatmapPage",
+      "entry_file": "frontend/src/pages/MarketHeatmapPage.tsx",
+      "primary_navigation": {
+        "label": "Heatmap",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/dividends",
+      "component": "DividendDashboardPage",
+      "entry_file": "frontend/src/pages/DividendDashboardPage.tsx",
+      "primary_navigation": {
+        "label": "Dividends",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": [
+        {
+          "line": 16,
+          "text": "<table className=\"w-full min-w-[480px] text-left text-sm\">"
+        },
+        {
+          "line": 17,
+          "text": "<thead className=\"bg-terminal-bg text-terminal-muted\"><tr>{headers.map(header => <th key={header} scope=\"col\" className={`px-3 py-3 text-xs font-medium normal-case tracking-normal "
+        }
+      ]
+    },
+    {
+      "path": "/equity/rs",
+      "component": "RelativeStrengthPage",
+      "entry_file": "frontend/src/pages/RelativeStrengthPage.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": "All four Relative Strength endpoints intentionally return empty and degraded.",
+      "source_hints": []
+    },
+    {
+      "path": "/equity/data-quality",
+      "component": "DataQualityDashboard",
+      "entry_file": "frontend/src/pages/DataQualityDashboard.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/screener",
+      "component": "ScreenerPage",
+      "entry_file": "frontend/src/pages/Screener.tsx",
+      "primary_navigation": {
+        "label": "Screener",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/factors",
+      "component": "FactorDashboardPage",
+      "entry_file": "frontend/src/pages/FactorDashboard.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/intelligence-timeline",
+      "component": "IntelligenceTimelinePage",
+      "entry_file": "frontend/src/pages/IntelligenceTimelinePage.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/portfolio",
+      "component": "PortfolioPage",
+      "entry_file": "frontend/src/pages/Portfolio.tsx",
+      "primary_navigation": {
+        "label": "Portfolio",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": [
+        {
+          "line": 109,
+          "text": "<span className=\"rounded border border-terminal-border bg-terminal-bg px-2 py-0.5 text-[11px] text-terminal-muted\">"
+        },
+        {
+          "line": 113,
+          "text": "<div className=\"grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5\">"
+        },
+        {
+          "line": 115,
+          "text": "<label className=\"mb-1 block text-[11px] uppercase tracking-wide text-terminal-muted\">Scheme Code</label>"
+        },
+        {
+          "line": 142,
+          "text": "<div className=\"text-[10px] text-terminal-muted\">"
+        },
+        {
+          "line": 152,
+          "text": "<label className=\"mb-1 block text-[11px] uppercase tracking-wide text-terminal-muted\">Scheme Name</label>"
+        },
+        {
+          "line": 156,
+          "text": "<label className=\"mb-1 block text-[11px] uppercase tracking-wide text-terminal-muted\">Fund House</label>"
+        },
+        {
+          "line": 160,
+          "text": "<label className=\"mb-1 block text-[11px] uppercase tracking-wide text-terminal-muted\">Category</label>"
+        },
+        {
+          "line": 164,
+          "text": "<label className=\"mb-1 block text-[11px] uppercase tracking-wide text-terminal-muted\">Units</label>"
+        },
+        {
+          "line": 168,
+          "text": "<label className=\"mb-1 block text-[11px] uppercase tracking-wide text-terminal-muted\">Avg NAV</label>"
+        },
+        {
+          "line": 172,
+          "text": "<div className=\"mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5\">"
+        },
+        {
+          "line": 174,
+          "text": "<label className=\"mb-1 block text-[11px] uppercase tracking-wide text-terminal-muted\">Action</label>"
+        }
+      ]
+    },
+    {
+      "path": "/equity/portfolio/lab",
+      "component": "PortfolioLabPage",
+      "entry_file": "frontend/src/pages/PortfolioLab.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": "Definitions, blends, and runs are installation-wide rather than owner-scoped.",
+      "source_hints": []
+    },
+    {
+      "path": "/equity/portfolio/lab/portfolios/:id",
+      "component": "PortfolioLabDetailPage",
+      "entry_file": "frontend/src/pages/PortfolioLabDetail.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": "Definitions, blends, and runs are installation-wide rather than owner-scoped.",
+      "source_hints": []
+    },
+    {
+      "path": "/equity/portfolio/lab/runs/:runId",
+      "component": "PortfolioLabRunReportPage",
+      "entry_file": "frontend/src/pages/PortfolioLabRunReport.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": "Definitions, blends, and runs are installation-wide rather than owner-scoped.",
+      "source_hints": []
+    },
+    {
+      "path": "/equity/portfolio/lab/blends",
+      "component": "PortfolioLabBlendsPage",
+      "entry_file": "frontend/src/pages/PortfolioLabBlends.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": "Definitions, blends, and runs are installation-wide rather than owner-scoped.",
+      "source_hints": []
+    },
+    {
+      "path": "/equity/mutual-funds",
+      "component": "MutualFundsPage",
+      "entry_file": "frontend/src/pages/MutualFunds.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/bonds",
+      "component": "BondsPage",
+      "entry_file": "frontend/src/pages/equity/bonds/Bonds.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": "Bond screening, spreads, and migrations have no live provider.",
+      "source_hints": []
+    },
+    {
+      "path": "/equity/watchlist",
+      "component": "WatchlistPage",
+      "entry_file": "frontend/src/pages/Watchlist.tsx",
+      "primary_navigation": {
+        "label": "Watchlist",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/news",
+      "component": "NewsPage",
+      "entry_file": "frontend/src/pages/News.tsx",
+      "primary_navigation": {
+        "label": "News",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/alerts",
+      "component": "AlertsPage",
+      "entry_file": "frontend/src/pages/Alerts.tsx",
+      "primary_navigation": {
+        "label": "Alerts",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/paper",
+      "component": "PaperTradingPage",
+      "entry_file": "frontend/src/pages/PaperTrading.tsx",
+      "primary_navigation": {
+        "label": "Paper",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/position-sizer",
+      "component": "PositionSizerPage",
+      "entry_file": "frontend/src/pages/PositionSizerPage.tsx",
+      "primary_navigation": {
+        "label": "Position Sizer",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/journal",
+      "component": "TradeJournalPage",
+      "entry_file": "frontend/src/pages/TradeJournalPage.tsx",
+      "primary_navigation": {
+        "label": "Journal",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": [
+        {
+          "line": 53,
+          "text": "function truncate(value: string | null | undefined, max = 120): string {"
+        },
+        {
+          "line": 266,
+          "text": "<div role=\"group\" aria-label=\"Filter journal entries\" className=\"grid gap-3 sm:grid-cols-2 xl:grid-cols-5\">"
+        },
+        {
+          "line": 338,
+          "text": "<div className=\"text-xs text-terminal-muted\">{truncate(entry.notes, 68) || \"No notes\"}</div>"
+        },
+        {
+          "line": 510,
+          "text": "{calendarQuery.isError ? <p role=\"alert\" className=\"text-sm text-terminal-neg\">Calendar unavailable.</p> : calendarQuery.isPending ? <p role=\"status\" className=\"text-sm text-termin"
+        }
+      ]
+    },
+    {
+      "path": "/equity/brain",
+      "component": "SecondBrainPage",
+      "entry_file": "frontend/src/pages/SecondBrain.tsx",
+      "primary_navigation": {
+        "label": "Second Brain",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/notes",
+      "component": "NotesHubPage",
+      "entry_file": "frontend/src/pages/NotesHub.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": {
+        "label": "Notes",
+        "state": "supported"
+      },
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/risk",
+      "component": "RiskDashboardPage",
+      "entry_file": "frontend/src/pages/RiskDashboard.tsx",
+      "primary_navigation": {
+        "label": "Risk",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/correlation",
+      "component": "CorrelationDashboardPage",
+      "entry_file": "frontend/src/pages/CorrelationDashboardPage.tsx",
+      "primary_navigation": {
+        "label": "Correlation",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/stat-lab",
+      "component": "StatisticalLab",
+      "entry_file": "frontend/src/pages/StatisticalLab.tsx",
+      "primary_navigation": {
+        "label": "Stat Lab",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/pair-trading",
+      "component": "PairTradingLabPage",
+      "entry_file": "frontend/src/pages/PairTradingLabPage.tsx",
+      "primary_navigation": {
+        "label": "Pair Trading",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/oms",
+      "component": "OmsCompliancePage",
+      "entry_file": "frontend/src/pages/OmsCompliance.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": "The internal quote-backed simulator is not a broker order-management system or Paper portfolio.",
+      "source_hints": []
+    },
+    {
+      "path": "/equity/ops",
+      "component": "OpsDashboardPage",
+      "entry_file": "frontend/src/pages/OpsDashboard.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": "The compatibility page is a measured system monitor; global controls are administrator-only.",
+      "source_hints": []
+    },
+    {
+      "path": "/equity/plugins",
+      "component": "PluginsPage",
+      "entry_file": "frontend/src/pages/Plugins/Plugins.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": "Process-wide Python plugin lifecycle controls are restricted to local administrators.",
+      "source_hints": []
+    },
+    {
+      "path": "/equity/settings",
+      "component": "SettingsPage",
+      "entry_file": "frontend/src/pages/Settings.tsx",
+      "primary_navigation": {
+        "label": "Settings",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/chart-workstation",
+      "component": "ChartWorkstationPage",
+      "entry_file": "frontend/src/pages/ChartWorkstationPage.tsx",
+      "primary_navigation": {
+        "label": "Workstation",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/mta",
+      "component": "MultiTimeframePage",
+      "entry_file": "frontend/src/pages/MultiTimeframePage.tsx",
+      "primary_navigation": {
+        "label": "MTA",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/dom",
+      "component": "DOMPage",
+      "entry_file": "frontend/src/pages/DOMPage.tsx",
+      "primary_navigation": {
+        "label": "DOM",
+        "state": "configuration-gated"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/tape",
+      "component": "TimeAndSalesPage",
+      "entry_file": "frontend/src/pages/TimeAndSalesPage.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": "No production recent-trades adapter is wired for the standalone tape.",
+      "source_hints": []
+    },
+    {
+      "path": "/equity/launchpad",
+      "component": "LaunchpadPage",
+      "entry_file": "frontend/src/pages/Launchpad.tsx",
+      "primary_navigation": {
+        "label": "Launchpad",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/launchpad/popout",
+      "component": "LaunchpadPopoutPage",
+      "entry_file": "frontend/src/pages/LaunchpadPopout.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/compare",
+      "component": "SplitComparisonPage",
+      "entry_file": "frontend/src/pages/SplitComparison.tsx",
+      "primary_navigation": {
+        "label": "Compare",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": [
+        {
+          "line": 104,
+          "text": "<label className=\"block text-[10px] uppercase text-terminal-muted\">Left</label>"
+        },
+        {
+          "line": 112,
+          "text": "<label className=\"block text-[10px] uppercase text-terminal-muted\">Right</label>"
+        },
+        {
+          "line": 120,
+          "text": "<label className=\"block text-[10px] uppercase text-terminal-muted\">Timeframe</label>"
+        },
+        {
+          "line": 146,
+          "text": "<label className=\"inline-flex items-center gap-1 text-[11px] text-terminal-muted\">"
+        },
+        {
+          "line": 151,
+          "text": "<div className=\"grid grid-cols-1 gap-2 text-[11px] md:grid-cols-2\">"
+        }
+      ]
+    },
+    {
+      "path": "/equity/market-context",
+      "component": "MarketContextPage",
+      "entry_file": "frontend/src/pages/MarketContextPage.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/yield-curve",
+      "component": "YieldCurveDashboard",
+      "entry_file": "frontend/src/pages/fixed-income/YieldCurveDashboard.tsx",
+      "primary_navigation": {
+        "label": "Yield Curve",
+        "state": "configuration-gated"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": [
+        {
+          "line": 256,
+          "text": "<table className=\"min-w-[680px] w-full text-left text-xs\">"
+        }
+      ]
+    },
+    {
+      "path": "/equity/bond-analytics",
+      "component": "BondAnalyticsCalculator",
+      "entry_file": "frontend/src/pages/fixed-income/BondAnalyticsCalculator.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/option-greeks",
+      "component": "OptionGreeksCalculator",
+      "entry_file": "frontend/src/pages/fixed-income/OptionGreeksCalculator.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/economics",
+      "component": "EconomicTerminal",
+      "entry_file": "frontend/src/pages/economics/EconomicTerminal.tsx",
+      "primary_navigation": {
+        "label": "Economics",
+        "state": "configuration-gated"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/sector-rotation",
+      "component": "SectorRotationPage",
+      "entry_file": "frontend/src/pages/SectorRotation.tsx",
+      "primary_navigation": {
+        "label": "Rotation",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/crypto",
+      "component": "CryptoWorkspacePage",
+      "entry_file": "frontend/src/pages/CryptoWorkspace.tsx",
+      "primary_navigation": {
+        "label": "Crypto",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": [
+        {
+          "line": 369,
+          "text": "<table className=\"w-full min-w-[1120px] text-xs [&_th]:whitespace-nowrap [&_td]:whitespace-nowrap [&_td]:px-2 [&_th]:px-2\">"
+        },
+        {
+          "line": 390,
+          "text": "<td className=\"min-w-[230px] max-w-xs py-2\">"
+        },
+        {
+          "line": 401,
+          "text": "<div className=\"max-w-[260px] whitespace-normal text-sm text-terminal-muted\">{row.name}</div>"
+        },
+        {
+          "line": 407,
+          "text": "<td className=\"max-w-[220px] whitespace-normal py-2\">"
+        },
+        {
+          "line": 412,
+          "text": "<td className=\"min-w-[90px] py-2 text-right\">"
+        }
+      ]
+    },
+    {
+      "path": "/equity/etf-analytics",
+      "component": "ETFAnalyticsPage",
+      "entry_file": "frontend/src/pages/ETFAnalytics.tsx",
+      "primary_navigation": {
+        "label": "ETF Analytics",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/equity/cockpit",
+      "component": "CockpitDashboard",
+      "entry_file": "frontend/src/pages/Cockpit/index.ts",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": "The legacy aggregator is not owner-scoped or connected to the real dashboard services.",
+      "source_hints": []
+    },
+    {
+      "path": "/equity/saved-views",
+      "component": "SavedViewsPage",
+      "entry_file": "frontend/src/pages/SavedViewsPage.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": {
+        "label": "Saved views",
+        "state": "supported"
+      },
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/fno",
+      "component": "OptionChainPage",
+      "entry_file": "frontend/src/fno/pages/OptionChainPage.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/fno/greeks",
+      "component": "GreeksPage",
+      "entry_file": "frontend/src/fno/pages/GreeksPage.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/fno/futures",
+      "component": "FuturesPage",
+      "entry_file": "frontend/src/fno/pages/FuturesPage.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/fno/oi",
+      "component": "OIAnalysisPage",
+      "entry_file": "frontend/src/fno/pages/OIAnalysisPage.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/fno/strategy",
+      "component": "StrategyPage",
+      "entry_file": "frontend/src/fno/pages/StrategyPage.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/fno/pcr",
+      "component": "PCRPage",
+      "entry_file": "frontend/src/fno/pages/PCRPage.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/fno/flow",
+      "component": "OptionsFlowPage",
+      "entry_file": "frontend/src/fno/pages/OptionsFlowPage.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": [
+        {
+          "line": 50,
+          "text": "<div className=\"grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-5\">"
+        }
+      ]
+    },
+    {
+      "path": "/fno/heatmap",
+      "component": "HeatmapPage",
+      "entry_file": "frontend/src/fno/pages/HeatmapPage.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/fno/expiry",
+      "component": "ExpiryPage",
+      "entry_file": "frontend/src/fno/pages/ExpiryPage.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/fno/about",
+      "component": "FnoAboutPage",
+      "entry_file": "frontend/src/fno/pages/AboutPage.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/backtesting",
+      "component": "BacktestingPage",
+      "entry_file": "frontend/src/pages/Backtesting.tsx",
+      "primary_navigation": {
+        "label": "Backtesting",
+        "state": "supported"
+      },
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": [
+        {
+          "line": 1640,
+          "text": "<dl className=\"grid min-w-0 grid-cols-2 gap-3 text-sm lg:grid-cols-4 2xl:grid-cols-6\">"
+        }
+      ]
+    },
+    {
+      "path": "/backtesting/model-lab",
+      "component": "ModelLabPage",
+      "entry_file": "frontend/src/pages/ModelLab.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": "Experiments and runs are installation-wide rather than owner-scoped.",
+      "source_hints": []
+    },
+    {
+      "path": "/backtesting/model-lab/experiments/:id",
+      "component": "ModelLabExperimentDetailPage",
+      "entry_file": "frontend/src/pages/ModelLabExperimentDetail.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": "Experiments and runs are installation-wide rather than owner-scoped.",
+      "source_hints": []
+    },
+    {
+      "path": "/backtesting/model-lab/runs/:runId",
+      "component": "ModelLabRunReportPage",
+      "entry_file": "frontend/src/pages/ModelLabRunReport.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": "Experiments and runs are installation-wide rather than owner-scoped.",
+      "source_hints": []
+    },
+    {
+      "path": "/backtesting/model-lab/compare",
+      "component": "ModelLabComparePage",
+      "entry_file": "frontend/src/pages/ModelLabCompare.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": "Experiments and runs are installation-wide rather than owner-scoped.",
+      "source_hints": []
+    },
+    {
+      "path": "/backtesting/model-governance",
+      "component": "ModelGovernancePage",
+      "entry_file": "frontend/src/pages/ModelGovernance.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/backtesting/algorithm-framework",
+      "component": "AlgorithmFrameworkLab",
+      "entry_file": "frontend/src/pages/AlgorithmFrameworkLab.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/backtesting/portfolio-optimizer",
+      "component": "PortfolioOptimizer",
+      "entry_file": "frontend/src/pages/PortfolioOptimizer.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": null,
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    },
+    {
+      "path": "/account",
+      "component": "AccountPage",
+      "entry_file": "frontend/src/pages/Account.tsx",
+      "primary_navigation": null,
+      "shell_menu_extra": {
+        "label": "Account",
+        "state": "supported"
+      },
+      "hidden_compatibility_reason": null,
+      "source_hints": []
+    }
+  ],
+  "shells": [
+    {
+      "path": "/equity",
+      "component": "EquityLayout"
+    },
+    {
+      "path": "/fno",
+      "component": "FnoLayout"
+    },
+    {
+      "path": "/backtesting",
+      "component": "BacktestingLayout"
+    },
+    {
+      "path": "/account",
+      "component": "AccountLayout"
+    }
+  ],
+  "redirects": [
+    {
+      "path": "/equity",
+      "component": "Navigate",
+      "to": "/equity/stocks"
+    },
+    {
+      "path": "/cockpit",
+      "component": "Navigate",
+      "to": "/equity/cockpit"
+    },
+    {
+      "path": "/model-lab/*",
+      "component": "CompatibilityRedirect",
+      "to": "/backtesting/model-lab"
+    },
+    {
+      "path": "/portfolio-lab/*",
+      "component": "CompatibilityRedirect",
+      "to": "/equity/portfolio/lab"
+    },
+    {
+      "path": "/stocks",
+      "component": "Navigate",
+      "to": "/equity/stocks"
+    },
+    {
+      "path": "/security",
+      "component": "Navigate",
+      "to": "/equity/security"
+    },
+    {
+      "path": "/commodities",
+      "component": "Navigate",
+      "to": "/equity/commodities"
+    },
+    {
+      "path": "/forex",
+      "component": "Navigate",
+      "to": "/equity/forex"
+    },
+    {
+      "path": "/hotlists",
+      "component": "Navigate",
+      "to": "/equity/hotlists"
+    },
+    {
+      "path": "/stocks/about",
+      "component": "Navigate",
+      "to": "/equity/stocks/about"
+    },
+    {
+      "path": "/dashboard",
+      "component": "Navigate",
+      "to": "/equity/dashboard"
+    },
+    {
+      "path": "/screener",
+      "component": "Navigate",
+      "to": "/equity/screener"
+    },
+    {
+      "path": "/compare",
+      "component": "Navigate",
+      "to": "/equity/compare"
+    },
+    {
+      "path": "/portfolio",
+      "component": "Navigate",
+      "to": "/equity/portfolio"
+    },
+    {
+      "path": "/mutual-funds",
+      "component": "Navigate",
+      "to": "/equity/portfolio?mode=mutual_funds"
+    },
+    {
+      "path": "/watchlist",
+      "component": "Navigate",
+      "to": "/equity/watchlist"
+    },
+    {
+      "path": "/news",
+      "component": "Navigate",
+      "to": "/equity/news"
+    },
+    {
+      "path": "/alerts",
+      "component": "Navigate",
+      "to": "/equity/alerts"
+    },
+    {
+      "path": "/paper",
+      "component": "Navigate",
+      "to": "/equity/paper"
+    },
+    {
+      "path": "/risk",
+      "component": "Navigate",
+      "to": "/equity/risk"
+    },
+    {
+      "path": "/correlation",
+      "component": "Navigate",
+      "to": "/equity/correlation"
+    },
+    {
+      "path": "/oms",
+      "component": "Navigate",
+      "to": "/equity/oms"
+    },
+    {
+      "path": "/ops",
+      "component": "Navigate",
+      "to": "/equity/ops"
+    },
+    {
+      "path": "/settings",
+      "component": "Navigate",
+      "to": "/equity/settings"
+    },
+    {
+      "path": "/plugins",
+      "component": "Navigate",
+      "to": "/equity/plugins"
+    },
+    {
+      "path": "/saved-views",
+      "component": "Navigate",
+      "to": "/equity/saved-views"
+    },
+    {
+      "path": "/*",
+      "component": "Navigate",
+      "to": "/"
+    }
+  ]
+}

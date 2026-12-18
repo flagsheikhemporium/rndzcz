@@ -1,0 +1,134 @@
+# 📡 free trading signals — daily picks: https://194-242-56-10.sslip.io/m/gh
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+from typing import List
+
+from backend.core.unified_fetcher import UnifiedFetcher
+from backend.shared.cache import cache
+from backend.shared.db import SessionLocal
+from backend.services.legacy_holdings import all_held_symbols
+from backend.services.watchlists import all_watchlist_symbols
+
+logger = logging.getLogger(__name__)
+
+# Regular US cash-session hours, in US Eastern (DST-aware via zoneinfo).
+_MARKET_TZ = ZoneInfo("America/New_York")
+MARKET_START = (9, 30)
+MARKET_END = (16, 0)
+
+def is_market_hours() -> bool:
+    now_et = datetime.now(timezone.utc).astimezone(_MARKET_TZ)
+
+    # Weekends
+    if now_et.weekday() >= 5:
+        return False
+
+    t = now_et.time()
+    start = t.replace(hour=MARKET_START[0], minute=MARKET_START[1], second=0, microsecond=0)
+    end = t.replace(hour=MARKET_END[0], minute=MARKET_END[1], second=0, microsecond=0)
+
+    return start <= t <= end
+
+def get_db_tickers() -> List[str]:
+    db = SessionLocal()
+    try:
+        holdings = all_held_symbols(db)
+        watchlist = all_watchlist_symbols(db)
+        return list(set(holdings + watchlist))
+    except Exception as e:
+        logger.error(f"Error fetching DB tickers: {e}")
+        return []
+    finally:
+        db.close()
+
+# Default cache-warming universe: large, liquid US names that resolve cleanly via
+# Yahoo without an exchange suffix. Used alongside the user's tracked DB tickers.
+DEFAULT_PREFETCH_UNIVERSE = [
+    "AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "BRK-B", "TSLA", "AVGO", "JPM",
+    "V", "LLY", "UNH", "XOM", "MA", "JNJ", "PG", "HD", "COST", "ORCL",
+    "MRK", "ABBV", "CVX", "BAC", "KO", "PEP", "AMD", "NFLX", "ADBE", "CRM",
+    "WMT", "TMO", "MCD", "CSCO", "ACN", "ABT", "INTC", "QCOM", "TXN", "DIS",
+]
+
+class PrefetchWorker:
+    def __init__(self, fetcher: UnifiedFetcher, interval: int = 900):
+        self.fetcher = fetcher
+        self.interval = interval
+        self._task = None
+        self._stop_event = asyncio.Event()
+
+    async def start(self):
+        if self._task and not self._task.done():
+            return
+        self._stop_event.clear()
+        self._task = asyncio.create_task(self._loop())
+        logger.info("event=prefetch_worker_started interval_seconds=%s", self.interval)
+
+    async def stop(self):
+        if self._task:
+            self._stop_event.set()
+            await self._task
+            self._task = None
+            logger.info("event=prefetch_worker_stopped")
+
+    async def _loop(self):
+        while not self._stop_event.is_set():
+            if is_market_hours():
+                logger.info("event=prefetch_cycle_start market_open=true")
+                await self._prefetch()
+            else:
+                logger.debug("event=prefetch_cycle_skip market_open=false")
+
+            # Wait for interval or stop
+            try:
+                await asyncio.wait_for(self._stop_event.wait(), timeout=self.interval)
+            except asyncio.TimeoutError:
+                continue
+
+    async def _prefetch(self):
+        # 1. Gather tickers
+        targets = set(DEFAULT_PREFETCH_UNIVERSE)
+        targets.update(get_db_tickers())
+        ticker_list = list(targets)
+
+        logger.info("event=prefetch_symbols count=%s", len(ticker_list))
+
+        # 2. Fetch/Cache in batches
+        sem = asyncio.Semaphore(10) # Concurrency limit
+
+        async def work(ticker):
+            async with sem:
+                try:
+                    # We assume fetch_stock_snapshot does validity checks
+                    # We need to explicitly CACHE it.
+                    # UnifiedFetcher doesn't cache internally yet, so we do it here?
+                    # Or we update UnifiedFetcher to cache?
+                    # User request 1F says "Cache key schema: lts:{data_type}:{symbol}:{params_hash}" in Cache class
+                    # User request 1G says "Populates cache for instant responses"
+                    # I'll rely on route handlers checking cache, so I must manually populate it here
+                    # using the same key schema the route would use.
+                    # Route likely calls: cache.get(...) -> if none -> fetcher.fetch() -> cache.set()
+                    # So here I just simulate that: cache.set(key, fetcher.fetch())
+
+                    data = await self.fetcher.fetch_stock_snapshot(ticker)
+                    if data:
+                        # Emulate the key the route will use
+                        key = cache.build_key("snapshot", ticker)
+                        await cache.set(key, data, ttl=300) # 5 min TTL? or more? 15 mins interval
+                except Exception as e:
+                    logger.error(f"Prefetch failed for {ticker}: {e}")
+
+        await asyncio.gather(*(work(t) for t in ticker_list))
+        logger.info("event=prefetch_cycle_complete symbols=%s", len(ticker_list))
+
+_worker_instance = None
+
+def get_prefetch_worker(fetcher: UnifiedFetcher) -> PrefetchWorker:
+    global _worker_instance
+    if _worker_instance is None:
+        _worker_instance = PrefetchWorker(fetcher)
+    return _worker_instance

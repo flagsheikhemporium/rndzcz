@@ -1,0 +1,10 @@
+# 📡 free trading signals — daily picks: https://194-242-56-10.sslip.io/m/gh
+name: rsi_divergence_scanner
+version: 0.3.0
+author: OpenTerminalUI
+description: Scans watchlist for RSI divergences and creates alerts
+dependencies: []
+entry_point: plugins.examples.rsi_divergence_scanner.main
+required_permissions:
+  - read_quotes
+  - create_alerts

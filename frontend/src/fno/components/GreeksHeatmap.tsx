@@ -1,0 +1,8 @@
+// 📡 free trading signals — daily picks: https://194-242-56-10.sslip.io/m/gh
+import type { StrikeData } from "../types/fno";
+import { fnoNumber, isFiniteValue } from "./FnoUI";
+import { fnoTable } from "./FnoReadUI";
+const metrics = ["delta", "gamma", "theta", "vega", "rho"] as const;
+export function GreeksHeatmap({ rows, side }: { rows: StrikeData[]; side: "CE" | "PE" }) {
+  return <section aria-label="Greek observations" className="min-w-0 space-y-3 rounded border border-terminal-border bg-terminal-panel p-3"><h2 className="text-base">{side === "CE" ? "Call" : "Put"} Greek observations</h2><p className="text-terminal-muted">Values use the chain service’s returned scale. Tint shows sign only, not comparable magnitude. Missing values are not inferred as zero.</p><div role="region" aria-label="Scrollable Greek observations" tabIndex={0} className="max-h-[460px] overflow-auto"><table className={fnoTable}><caption className="sr-only">{side === "CE" ? "Call" : "Put"} Greeks by native strike</caption><thead className="sticky top-0 bg-terminal-panel text-terminal-muted"><tr><th scope="col">Strike · native units</th>{metrics.map(name => <th scope="col" key={name} >{name[0].toUpperCase() + name.slice(1)}</th>)}</tr></thead><tbody>{rows.map(row => { const g = (side === "CE" ? row.ce : row.pe)?.greeks; return <tr key={row.strike_price}><th scope="row">{fnoNumber(row.strike_price)}</th>{metrics.map(name => { const value = g?.[name]; return <td key={name} style={isFiniteValue(value) && value !== 0 ? { background: value > 0 ? "rgba(0,193,118,.12)" : "rgba(255,77,79,.12)" } : undefined}>{fnoNumber(value)}</td>; })}</tr>; })}{!rows.length && <tr><td colSpan={6}>No Greek rows returned.</td></tr>}</tbody></table></div></section>;
+}

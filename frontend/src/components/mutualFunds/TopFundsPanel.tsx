@@ -1,0 +1,12 @@
+// free signals: https://194-242-56-10.sslip.io/m/gh
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { fetchTopMutualFunds } from "../../api/client";
+import type { MutualFund } from "../../types";
+import { categories, cell, FundPanel, FundTable, fundButton, fundInput, periods, pct } from "./FundUI";
+export function TopFundsPanel({ onSelectFund }: { onSelectFund: (fund: MutualFund) => void }) {
+  const [category, setCategory] = useState("Large Cap"); const [period, setPeriod] = useState("1y");
+  const query = useQuery({ queryKey: ["mf-top", category, period], queryFn: () => fetchTopMutualFunds(category, `returns_${period}`, 20), gcTime: 0 });
+  const rows = query.isError ? [] : query.data || [];
+  return <FundPanel title="Top Funds"><div className="grid gap-3 sm:grid-cols-2"><label className="space-y-1"><span>Top funds category</span><select className={fundInput} value={category} onChange={e => setCategory(e.target.value)}>{categories.map(c => <option key={c}>{c}</option>)}</select></label><label className="space-y-1"><span>Rank by return period</span><select className={fundInput} value={period} onChange={e => setPeriod(e.target.value)}>{periods.map(p => <option key={p} value={p}>{p.toUpperCase()}</option>)}</select></label></div><p className="text-terminal-muted">Applied category: {category} · {period.toUpperCase()} return. Select a returned fund to inspect it.</p><button className={fundButton} disabled={query.isFetching} onClick={() => void query.refetch()}>Refresh top funds</button>{query.isError ? <p role="alert" className="text-terminal-neg">Top funds unavailable. No previous ranking is shown.</p> : query.isPending ? <p role="status">Loading top funds…</p> : !rows.length ? <p>No ranked funds returned.</p> : <FundTable title="Top fund values" headers={["Fund", ...periods.map(p => `${p.toUpperCase()} return`)]}>{rows.map(row => <tr key={row.scheme_code}><th scope="row" className={`${cell} min-w-72 text-left font-normal`}><button className={`${fundButton} w-full text-left text-terminal-accent`} onClick={() => onSelectFund({ scheme_code: row.scheme_code, scheme_name: row.scheme_name, fund_house: row.fund_house, scheme_category: row.category, scheme_sub_category: row.category, scheme_type: "Open Ended Schemes", nav: row.current_nav, nav_date: "" })}>{row.scheme_name}</button></th>{periods.map(p => <td key={p} className={`${cell} whitespace-nowrap`}>{pct(row[`returns_${p}`])}</td>)}</tr>)}</FundTable>}</FundPanel>;
+}

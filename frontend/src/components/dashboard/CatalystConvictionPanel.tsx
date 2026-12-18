@@ -1,0 +1,141 @@
+import { useEffect, useState } from "react";
+import { fetchSecurityConviction, type ConvictionResponse } from "../../api/conviction";
+import { GuidedEmptyState } from "./GuidedEmptyState";
+
+function asPct(value: unknown): number | null {
+  const next = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(next)) return null;
+  return Math.max(0, Math.min(100, Math.abs(next) <= 1 ? next * 100 : next));
+}
+
+function formatDate(value?: string): string {
+  if (!value) return "Date TBA";
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return value;
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+export function CatalystConvictionPanel({
+  symbol,
+  market,
+  onOpenScreener,
+}: {
+  symbol: string;
+  market?: string;
+  onOpenScreener?: () => void;
+}) {
+  const [data, setData] = useState<ConvictionResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!symbol) return;
+    let active = true;
+    setLoading(true);
+    setFailed(false);
+    fetchSecurityConviction(symbol)
+      .then((payload) => {
+        if (active) setData(payload);
+      })
+      .catch(() => {
+        if (active) {
+          setData(null);
+          setFailed(true);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [symbol]);
+  const bullish = data?.source_count === 0 ? null : asPct(data?.bullish_score ?? data?.conviction_score);
+  const bearish = asPct(data?.bearish_score);
+  const label =
+    data?.label ||
+    (bullish != null && bearish != null ? (bullish > bearish + 5 ? "Bullish" : bearish > bullish + 5 ? "Bearish" : "Neutral") : "Pending");
+  const catalysts = (data?.upcoming_catalysts || data?.catalysts || []).slice(0, 5);
+
+  return (
+    <div className="min-w-0 break-words rounded-sm border border-terminal-border bg-terminal-bg/70 p-3">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="ot-type-panel-title uppercase tracking-normal text-terminal-accent">AI Catalyst Conviction</h3>
+          <p className="mt-1 text-xs text-terminal-muted">{symbol} / {market || data?.market || "GLOBAL"} stock-picking catalyst score.</p>
+        </div>
+        <span className={`rounded-sm border px-2 py-0.5 text-xs uppercase tracking-normal ${
+          String(label).toLowerCase().includes("bear")
+            ? "border-terminal-neg/50 text-terminal-neg"
+            : String(label).toLowerCase().includes("bull")
+              ? "border-terminal-pos/50 text-terminal-pos"
+              : "border-terminal-border text-terminal-muted"
+        }`}>
+          {label}
+        </span>
+      </div>
+
+      {data && !failed ? <div className="mb-3 space-y-1 text-xs text-terminal-muted">
+        <p>{data.engine === "llm" ? "Model extraction" : data.engine === "lexical" ? "Lexical extraction" : "Legacy report · model provenance unknown"}
+          {data.model_profile ? ` · ${data.model_profile.resolved_profile === "deep" ? "Deep profile" : "Default profile (Deep not configured)"} · ${data.model_profile.model}` : ""}</p>
+        {data.engine === "lexical" && data.model_profile ? <p>The selected model did not generate this report.</p> : null}
+        {data.failure ? <p role="status">{data.failure.message} ({data.failure.code})</p> : null}
+      </div> : null}
+
+      {failed ? (
+        <GuidedEmptyState
+          title="Conviction feed unavailable"
+          message="Ingest catalyst notes for this symbol or open the screener to build a fresh stock-picking candidate set."
+          icon="AI"
+          actions={onOpenScreener ? [{ label: "Open Screener", onClick: onOpenScreener }] : []}
+        />
+      ) : (
+        <div className="grid min-w-0 gap-3">
+          <div className="space-y-3">
+            <div>
+              <div className="mb-1 flex justify-between text-xs text-terminal-muted">
+                <span>Bullish</span>
+                <span>{bullish == null ? "--" : `${bullish.toFixed(0)}%`}</span>
+              </div>
+              <div className="h-2 rounded bg-terminal-panel">
+                <div className="h-2 rounded bg-terminal-pos/70" style={{ width: `${bullish ?? 0}%` }} />
+              </div>
+            </div>
+            <div>
+              <div className="mb-1 flex justify-between text-xs text-terminal-muted">
+                <span>Bearish</span>
+                <span>{bearish == null ? "--" : `${bearish.toFixed(0)}%`}</span>
+              </div>
+              <div className="h-2 rounded bg-terminal-panel">
+                <div className="h-2 rounded bg-terminal-neg/70" style={{ width: `${bearish ?? 0}%` }} />
+              </div>
+            </div>
+            <p className="text-xs text-terminal-muted">{data?.summary || (loading ? "Loading catalyst read..." : "No written conviction summary has been ingested yet.")}</p>
+          </div>
+
+          <div className="space-y-2">
+            {catalysts.length ? (
+              catalysts.map((catalyst, index) => (
+                <div key={`${catalyst.title || "catalyst"}-${index}`} className="rounded-sm border border-terminal-border bg-terminal-panel/70 px-2 py-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs uppercase text-terminal-accent">{formatDate(catalyst.date || catalyst.expected_date)}</span>
+                    {catalyst.impact ? <span className="text-xs uppercase text-terminal-muted">{catalyst.impact}</span> : null}
+                  </div>
+                  <div className="mt-1 text-sm text-terminal-text">{catalyst.title || catalyst.description || "Upcoming catalyst"}</div>
+                  {catalyst.source ? <div className="mt-1 text-xs text-terminal-muted">{catalyst.source}</div> : null}
+                </div>
+              ))
+            ) : (
+              <GuidedEmptyState
+                title="No catalysts queued"
+                message="Ingest catalyst research to show dated upside and downside drivers for this security."
+                icon="CAT"
+                actions={onOpenScreener ? [{ label: "Open Screener", onClick: onOpenScreener }] : []}
+              />
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
